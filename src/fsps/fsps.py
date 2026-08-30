@@ -351,6 +351,7 @@ class StellarPopulation(object):
           strength of the UV bump and is the *offset* in slope from Calzetti.
         * 5: The SMC bar extinction curve from Gordon et al. (2003)
         * 6: The Reddy et al. (2015) attenuation curve.
+        * 7: Modified Calzetti curve (formalization of Salim+2018)
 
     :param dust_tesc: (default: 7.0)
         Stars younger than ``dust_tesc`` are attenuated by both ``dust1`` and
@@ -1406,8 +1407,8 @@ class ParameterSet(object):
             1, NAFE + 1
         ), f"afeindx={self._params['afeindx']} out of range [1, {NAFE}]"
         assert self._params["dust_type"] in range(
-            7
-        ), f"dust_type={self._params['dust_type']} out of range [0, 6]"
+            8
+        ), f"dust_type={self._params['dust_type']} out of range [0, 7]"
         assert self._params["imf_type"] in range(
             6
         ), f"imf_type={self._params['imf_type']} out of range [0, 5]"
