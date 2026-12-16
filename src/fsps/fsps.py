@@ -351,7 +351,14 @@ class StellarPopulation(object):
           strength of the UV bump and is the *offset* in slope from Calzetti.
         * 5: The SMC bar extinction curve from Gordon et al. (2003)
         * 6: The Reddy et al. (2015) attenuation curve.
-        * 7: Modified Calzetti curve (formalization of Salim+2018)
+        * 7: Modified Calzetti et al. (2000) attenuation curve of Noll et al.
+          (2009), as formalized by Salim et al. (2018). The Calzetti curve is
+          multiplied by a power law :math:`(\lambda/5500)^\delta` (with
+          :math:`\lambda` in Å), where the *offset* in slope :math:`\delta` is
+          set by ``dust_index``,
+          and a Drude profile UV bump is added, with the central wavelength
+          and width of the MW bump and an amplitude set by ``uvb``.  Note that
+          the default ``uvb=1.0`` includes a bump; set ``uvb=0`` for none.
 
     :param dust_tesc: (default: 7.0)
         Stars younger than ``dust_tesc`` are attenuated by both ``dust1`` and
@@ -388,8 +395,12 @@ class StellarPopulation(object):
         stars are still attenuated by ``dust2``.
 
     :param dust_index: (default: -0.7)
-        Power law index of the attenuation curve. Only used when
-        ``dust_type=0``.
+        Power law index of the attenuation curve when ``dust_type=0``.  For
+        ``dust_type=4`` and ``dust_type=7`` it is instead the *offset* in slope
+        from the Calzetti et al. (2000) curve.  Values that would invert the UV
+        bump raise an error: ``dust_index`` must be :math:`\leq 0.5` for
+        ``dust_type=4``, and :math:`\leq 0.988` for ``dust_type=7`` when
+        ``uvb > 0``.  Not used for other dust types.
 
     :param dust1_index: (default: -1.0)
         Power law index of the attenuation curve affecting stars younger than
@@ -401,9 +412,11 @@ class StellarPopulation(object):
         ``dust_type=1``.
 
     :param uvb: (default: 1.0)
-        Parameter characterizing the strength of the 2175A extinction feature
-        with respect to the standard Cardelli et al. determination for the
-        MW. Only used when ``dust_type=1``.
+        Parameter characterizing the strength of the 2175A extinction feature.
+        For ``dust_type=1`` it is the strength with respect to the standard
+        Cardelli et al. determination for the MW.  For ``dust_type=7`` it is
+        the amplitude :math:`E_b` of the Drude profile (Noll et al. 2009).
+        Only used when ``dust_type=1`` or ``dust_type=7``.
 
     :param wgp1: (default: 1)
         Integer specifying the optical depth in the Witt & Gordon (2000)
@@ -1421,6 +1434,34 @@ class ParameterSet(object):
         assert (
             self._params["const"] + self._params["fburst"]
         ) <= 1, "const + fburst > 1"
+
+        # The following mirror checks in the Fortran ADD_DUST routine, which
+        # calls STOP (killing the Python process) when they fail.
+        p = self._params
+        assert not ((p["dust_type"] == 4) and (p["dust_index"] > 0.5)), (
+            f"dust_index={p['dust_index']} > 0.5 inverts the UV bump "
+            "for dust_type=4"
+        )
+        assert not (
+            (p["dust_type"] == 7) and (p["dust_index"] > 0.988) and (p["uvb"] > 0)
+        ), (
+            f"dust_index={p['dust_index']} > 0.988 inverts the UV bump "
+            "for dust_type=7 when uvb > 0"
+        )
+        has_dust = (max(p["dust1"], p["dust2"], p["dust3"]) > 0) or (
+            p["dust_type"] == 3
+        )
+        assert not (
+            (0 < p["frac_obrun"] < 1)
+            and has_dust
+            and p["nebemlineinspec"]
+            and p["add_neb_emission"]
+            and not p["compute_light_ages"]
+        ), (
+            "dust attenuation is not implemented for 0 < frac_obrun < 1 when "
+            "nebular lines are added to the spectrum (nebemlineinspec=True); "
+            "set nebemlineinspec=False"
+        )
 
     def __getitem__(self, k):
         return self._params[k]

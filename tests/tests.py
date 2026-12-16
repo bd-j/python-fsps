@@ -317,6 +317,92 @@ def test_dust3(pop_and_params):
     assert_allclose(mag3, mag4)
 
 
+def test_dust_type7(pop_and_params):
+    """Check the modified Calzetti attenuation curve (dust_type=7)."""
+
+    # uses default SSPs
+
+    pop, params = pop_and_params
+    _reset_default_params(pop, params)
+    pop.params["sfh"] = 4
+    pop.params["tau"] = 5.0
+    pop.params["dust1"] = 0.0
+    pop.params["dust2"] = 0.5
+    tage = 1.0
+
+    # with no slope offset and no bump it should reduce to Calzetti
+    pop.params["dust_type"] = 2
+    wave, calz = pop.get_spectrum(tage=tage)
+    pop.params["dust_type"] = 7
+    pop.params["dust_index"] = 0.0
+    pop.params["uvb"] = 0.0
+    _, nobump = pop.get_spectrum(tage=tage)
+    assert_allclose(nobump, calz)
+
+    # adding a bump should remove the most light near 2175AA
+    pop.params["uvb"] = 1.0
+    _, bump = pop.get_spectrum(tage=tage)
+    assert np.all(np.isfinite(bump))
+    uv = (wave > 1500) & (wave < 3500)
+    ratio = bump[uv] / nobump[uv]
+    assert np.all(ratio < 1)
+    assert np.abs(wave[uv][np.argmin(ratio)] - 2175) < 100
+
+    # a negative slope offset should steepen the curve: more attenuation in
+    # the UV, less in the near-IR (below where dust emission matters)
+    pop.params["uvb"] = 0.0
+    pop.params["dust_index"] = -0.5
+    _, steep = pop.get_spectrum(tage=tage)
+    iuv = np.argmin(np.abs(wave - 1500))
+    inir = np.argmin(np.abs(wave - 15000))
+    assert steep[iuv] < nobump[iuv]
+    assert steep[inir] > nobump[inir]
+
+
+def test_dust_param_checks(pop_and_params):
+    """Check that dust parameter combinations that would make the Fortran
+    STOP (killing the Python process) are caught in Python first."""
+
+    pop, params = pop_and_params
+    _reset_default_params(pop, params)
+    pop.params["dust2"] = 0.5
+
+    # Kriek & Conroy curve with an inverted UV bump
+    pop.params["dust_type"] = 4
+    pop.params["dust_index"] = 0.5
+    pop.params.check_params()
+    pop.params["dust_index"] = 0.6
+    with pytest.raises(AssertionError):
+        pop.params.check_params()
+
+    # modified Calzetti curve with an inverted UV bump, only if there is a bump
+    pop.params["dust_type"] = 7
+    pop.params["uvb"] = 1.0
+    pop.params["dust_index"] = 0.9
+    pop.params.check_params()
+    pop.params["dust_index"] = 1.0
+    with pytest.raises(AssertionError):
+        pop.params.check_params()
+    pop.params["uvb"] = 0.0
+    pop.params.check_params()
+
+    # partial frac_obrun with dust and emission lines added to the spectrum
+    _reset_default_params(pop, params)
+    pop.params["dust2"] = 0.5
+    pop.params["add_neb_emission"] = True
+    pop.params["nebemlineinspec"] = True
+    pop.params["frac_obrun"] = 0.5
+    with pytest.raises(AssertionError):
+        pop.params.check_params()
+    pop.params["nebemlineinspec"] = False
+    pop.params.check_params()
+    pop.params["nebemlineinspec"] = True
+    pop.params["frac_obrun"] = 1.0
+    pop.params.check_params()
+
+    _reset_default_params(pop, params)
+
+
 def test_nebemlineinspec(pop_and_params):
     """Make sure nebular lines are actually added."""
 
